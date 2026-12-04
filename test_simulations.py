@@ -1,0 +1,117 @@
+############################################## 
+# Programmer: Piper Davidson 
+# Class: ENSC 201-03, Fall 2026 
+# Programming Assignment Final Project
+# 12/1/26
+#  
+# Description: 
+# Notes: 
+############################################# 
+
+import math
+
+import matplotlib.pyplot as plt
+import pytest
+from matplotlib.backend_bases import MouseEvent
+
+from simulation import animate_spring, simulate_spring
+
+
+def test_initial_position_velocity_and_acceleration():
+    result = simulate_spring(
+        initial_position=0.2,
+        initial_velocity=0.3,
+        threshold=1.0,  # Stops immediately so the initial state is easy to check
+    )
+
+    time, position, velocity, acceleration, magnitude = result[0]
+
+    assert time == 0.0
+    assert position == 0.2
+    assert velocity == 0.3
+
+    expected_acceleration = -(1000.0 * 0.2 + 100.0 * 0.3) / 55.0
+    assert acceleration == pytest.approx(expected_acceleration)
+
+    natural_frequency = math.sqrt(1000.0 / 55.0)
+    expected_magnitude = math.sqrt(0.2**2 + (0.3 / natural_frequency) ** 2)
+    assert magnitude == pytest.approx(expected_magnitude)
+
+
+def test_stops_when_motion_falls_below_threshold():
+    threshold = 0.001
+    result = simulate_spring(threshold=threshold)
+
+    assert result[-1][4] < threshold
+    assert result[-2][4] >= threshold
+
+
+def test_stops_immediately_if_initial_motion_is_below_threshold():
+    result = simulate_spring(
+        initial_position=0.1,
+        initial_velocity=0.0,
+        threshold=0.2,
+    )
+
+    assert len(result) == 1
+    assert result[0][4] < 0.2
+
+
+def test_time_steps_match_dt():
+    dt = 0.001
+    result = simulate_spring(threshold=0.05, dt=dt)
+
+    for previous, current in zip(result, result[1:]):
+        assert current[0] - previous[0] == pytest.approx(dt)
+
+
+def test_dragging_mass_restarts_simulation_from_release_position():
+    results = simulate_spring()
+    animation = animate_spring(results)
+    figure = animation._fig
+    axis = figure.axes[0]
+    figure.canvas.draw()
+
+    block = axis.patches[0]
+    current_center = block.get_x() + block.get_width() / 2
+    press_x, press_y = axis.transData.transform((current_center, 0))
+    figure.canvas.callbacks.process(
+        "button_press_event",
+        MouseEvent("button_press_event", figure.canvas, press_x, press_y, button=1),
+    )
+
+    target_center = 2.0
+    target_x, target_y = axis.transData.transform((target_center, 0))
+    figure.canvas.callbacks.process(
+        "motion_notify_event",
+        MouseEvent("motion_notify_event", figure.canvas, target_x, target_y, button=1),
+    )
+    figure.canvas.callbacks.process(
+        "button_release_event",
+        MouseEvent("button_release_event", figure.canvas, target_x, target_y, button=1),
+    )
+
+    animation._func(None)
+
+    assert "Position: 0.2000 m" in axis.texts[0].get_text()
+    assert "Velocity: 0.0000 m/s" in axis.texts[0].get_text()
+
+    animation.event_source.stop()
+    plt.close(figure)
+
+
+@pytest.mark.parametrize(
+    "parameters",
+    [
+        {"mass": 0},
+        {"spring_k": 0},
+        {"damping_c": -1},
+        {"dt": 0},
+        {"threshold": 0},
+        {"max_time": 0},
+    ],
+)
+def test_rejects_invalid_parameters(parameters):
+    with pytest.raises(ValueError):
+        simulate_spring(**parameters)
+        

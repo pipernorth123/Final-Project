@@ -1,0 +1,321 @@
+############################################## 
+# Programmer: Piper Davidson 
+# Class: ENSC 201-03, Fall 2026 
+# Programming Assignment Final Project
+# 12/1/26
+#  
+# Description: 
+# Notes: 
+############################################# 
+ 
+
+
+import math
+import csv
+import matplotlib.pyplot as plt
+from matplotlib.animation import FuncAnimation
+
+
+def read_parameters_from_csv(file_path):
+    """
+    Reads simulation parameters from a CSV file.
+    The CSV file should have a header row with the following columns:
+    mass, spring_k, damping_c, initial_position, initial_velocity, threshold, dt, max_time
+    """
+    with open(file_path, mode='r') as csvfile:
+        reader = csv.DictReader(csvfile)
+        params = next(reader)  # Read the first row of parameters
+        return {
+            'mass': float(params['mass']),
+            'spring_k': float(params['spring_k']),
+            'damping_c': float(params['damping_c']),
+            'initial_position': float(params['initial_position']),
+            'initial_velocity': float(params['initial_velocity']),
+            'threshold': float(params['threshold']),
+            'dt': float(params['dt']),
+            'max_time': float(params['max_time'])
+        }
+
+
+# equations used in the simulation are based on the second-order differential equation for a damped harmonic oscillator:   
+# the equations are derived from Newton's second law, where the net force on the mass is equal to the mass times its acceleration. The forces acting on the mass are the spring force (Hooke's law) and the damping force (proportional to velocity). The resulting equation is solved numerically using a semi-implicit Euler method to update position and velocity over discrete time steps.
+
+# physiscs equations:
+# F_spring = -k * x 
+# F_damping = -c * v
+# F_net = F_spring + F_damping
+# mass * acceleration = F_net
+# mass * velocity' = F_net
+# magnitude = sqrt(position^2 + (velocity / natural_frequency)^2)
+
+# this simulation assumes a linear spring and linear damping, which is a common approximation for many real-world systems. The simulation stops when the motion magnitude falls below a specified threshold, indicating that the system has effectively come to rest.
+
+
+
+
+def simulate_spring(
+    mass=55.0,                 # kg
+    spring_k=1000.0,           # spring stiffness, N/m
+    damping_c=100.0,           # damping coefficient, N*s/m
+    initial_position=0.1,      # m
+    initial_velocity=0.0,      # m/s
+    threshold=0.001,           # motion magnitude threshold, m
+    dt=0.001,                  # time step, s
+    max_time=60.0              # safety limit, s
+):
+    if mass <= 0 or spring_k <= 0 or damping_c < 0:
+        raise ValueError("Mass and spring stiffness must be positive; damping cannot be negative.")
+    if dt <= 0 or threshold <= 0 or max_time <= 0:
+        raise ValueError("Time step, threshold, and maximum time must be positive.")
+
+    natural_frequency = math.sqrt(spring_k / mass)
+
+    position = initial_position
+    velocity = initial_velocity
+    time = 0.0
+    results = []
+    max_steps = int(max_time / dt)
+
+    for step in range(max_steps + 1):
+        # Spring force = -k*x; damping force = -c*v
+        acceleration = -(spring_k * position + damping_c * velocity) / mass
+
+        # Normalize velocity by natural frequency so the combined
+        # motion magnitude has units of position (meters).
+        magnitude = math.sqrt(
+            position**2 + (velocity / natural_frequency)**2
+        )
+
+        results.append((time, position, velocity, acceleration, magnitude))
+
+        if magnitude < threshold:
+            return results
+
+        if step == max_steps:
+            break
+
+        # Semi-implicit Euler integration
+        velocity += acceleration * dt
+        position += velocity * dt
+        time += dt
+
+    raise RuntimeError(
+        f"Motion did not fall below the threshold within {max_time} seconds."
+    )
+
+
+def plot_results(results):
+    times, positions, velocities, accelerations, magnitudes = zip(*results)
+
+    plt.figure(figsize=(12, 8))
+
+    plt.subplot(2, 2, 1)
+    plt.plot(times, positions)
+    plt.title("Position vs Time")
+    plt.xlabel("Time (s)")
+    plt.ylabel("Position (m)")
+
+    plt.subplot(2, 2, 2)
+    plt.plot(times, velocities)
+    plt.title("Velocity vs Time")
+    plt.xlabel("Time (s)")
+    plt.ylabel("Velocity (m/s)")
+
+    plt.subplot(2, 2, 3)
+    plt.plot(times, accelerations)
+    plt.title("Acceleration vs Time")
+    plt.xlabel("Time (s)")
+    plt.ylabel("Acceleration (m/s^2)")
+
+    plt.subplot(2, 2, 4)
+    plt.plot(times, magnitudes)
+    plt.title("Magnitude vs Time")
+    plt.xlabel("Time (s)")
+    plt.ylabel("Magnitude (m)")
+
+    plt.tight_layout()
+    plt.show()
+
+
+def animate_spring(
+    results,
+    mass=55.0,
+    spring_k=1000.0,
+    damping_c=100.0,
+    threshold=0.001,
+    dt=0.001,
+    max_time=60.0,
+):
+    if not results:
+        raise ValueError("Simulation results cannot be empty.")
+
+    def frame_indices_for(simulation_results):
+        frame_step = 1
+        if len(simulation_results) > 1:
+            frame_dt = simulation_results[1][0] - simulation_results[0][0]
+            if frame_dt > 0:
+                frame_step = max(1, round((1 / 30) / frame_dt))
+
+        indices = list(range(0, len(simulation_results), frame_step))
+        if indices[-1] != len(simulation_results) - 1:
+            indices.append(len(simulation_results) - 1)
+        return indices
+
+    figure, axis = plt.subplots(figsize=(9, 4))
+    axis.set_title("Damped Mass-Spring Motion")
+    axis.set_xlim(-0.1, 2.8)
+    axis.set_ylim(-0.5, 0.5)
+    axis.set_aspect("equal", adjustable="box")
+    axis.axis("off")
+
+    anchor_x = 0.1
+    equilibrium_center = 1.6
+    position_scale = 2.0
+    block_width = 0.3
+    block_height = 0.3
+    spring_amplitude = 0.07
+    spring_coils = 10
+
+    axis.plot([0, 0], [-0.3, 0.3], color="black", linewidth=5)
+    axis.plot([0.1, 2.5], [-0.2, -0.2], color="gray", linewidth=2)
+    block = plt.Rectangle(
+        (
+            equilibrium_center + position_scale * results[0][1] - block_width / 2,
+            -block_height / 2,
+        ),
+        block_width,
+        block_height,
+        color="steelblue",
+    )
+    axis.add_patch(block)
+    spring, = axis.plot([], [], color="dimgray", linewidth=2)
+    label = axis.text(
+        0.12, 0.36, "Drag the mass horizontally, then release to restart.", fontsize=11
+    )
+    mass_label = axis.text(
+        equilibrium_center + position_scale * results[0][1],
+        0,
+        f"{mass:g} kg",
+        color="white",
+        ha="center", va="center",
+    )
+
+    state = {
+        "results": results,
+        "frame_indices": frame_indices_for(results),
+        "frame": 0,
+        "position": results[0][1],
+        "dragging": False,
+    }
+
+    def draw_mass(position, time, velocity):
+        center = equilibrium_center + position_scale * position
+        block.set_x(center - block_width / 2)
+        mass_label.set_x(center)
+
+        spring_end = center - block_width / 2
+        spring_x = [anchor_x]
+        spring_y = [0.0]
+        for point in range(1, spring_coils * 2):
+            spring_x.append(
+                anchor_x + (spring_end - anchor_x) * point / (spring_coils * 2)
+            )
+            spring_y.append(spring_amplitude if point % 2 else -spring_amplitude)
+        spring_x.append(spring_end)
+        spring_y.append(0.0)
+        spring.set_data(spring_x, spring_y)
+        label.set_text(
+            f"Time: {time:.2f} s   Position: {position:.4f} m   "
+            f"Velocity: {velocity:.4f} m/s   (drag mass to restart)"
+        )
+
+    def update(_):
+        if state["dragging"]:
+            return block, spring, label, mass_label
+
+        if state["frame"] >= len(state["frame_indices"]):
+            animation.event_source.stop()
+            return block, spring, label, mass_label
+
+        result_index = state["frame_indices"][state["frame"]]
+        state["frame"] += 1
+        time, position, velocity, acceleration, magnitude = state["results"][result_index]
+        state["position"] = position
+        draw_mass(position, time, velocity)
+        return block, spring, label, mass_label
+
+    def on_press(event):
+        if (
+            event.inaxes is axis
+            and event.button == 1
+            and block.contains(event)[0]
+        ):
+            state["dragging"] = True
+            animation.event_source.stop()
+
+    def on_motion(event):
+        if not state["dragging"] or event.inaxes is not axis or event.xdata is None:
+            return
+
+        center = min(max(event.xdata, equilibrium_center - 0.7), equilibrium_center + 0.7)
+        position = (center - equilibrium_center) / position_scale
+        state["position"] = position
+        draw_mass(position, 0.0, 0.0)
+        figure.canvas.draw_idle()
+
+    def on_release(_):
+        if not state["dragging"]:
+            return
+
+        state["dragging"] = False
+        state["results"] = simulate_spring(
+            mass=mass,
+            spring_k=spring_k,
+            damping_c=damping_c,
+            initial_position=state["position"],
+            initial_velocity=0.0,
+            threshold=threshold,
+            dt=dt,
+            max_time=max_time,
+        )
+        state["frame_indices"] = frame_indices_for(state["results"])
+        state["frame"] = 0
+        animation.event_source.start()
+
+    animation = FuncAnimation(
+        figure,
+        update,
+        frames=None,
+        interval=1000 / 30,
+        repeat=False,
+        blit=False,
+        cache_frame_data=False,
+    )
+    figure.canvas.mpl_connect("button_press_event", on_press)
+    figure.canvas.mpl_connect("motion_notify_event", on_motion)
+    figure.canvas.mpl_connect("button_release_event", on_release)
+    return animation
+
+
+if __name__ == "__main__":
+    results = simulate_spring()
+
+    print("Results for mass = 55 kg")
+    print(
+        "Time (s) | Position (m) | Velocity (m/s) | "
+        "Acceleration (m/s^2) | Magnitude (m)"
+    )
+    print("-" * 82)
+
+    # Print every 0.1 seconds, plus the final row.
+    print_every = 100
+    for i, (time, position, velocity, acceleration, magnitude) in enumerate(results):
+        if i % print_every == 0 or i == len(results) - 1:
+            print(
+                f"{time:8.3f} | {position:12.6f} | {velocity:14.6f} | "
+                f"{acceleration:20.6f} | {magnitude:12.6f}"
+            )
+
+    animation = animate_spring(results)
+    plot_results(results)
+                

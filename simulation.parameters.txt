@@ -1,0 +1,20 @@
+############################################## 
+# Programmer: Piper Davidson 
+# Class: ENSC 201-03, Fall 2026 
+# Programming Assignment Final Project
+# 12/1/26
+#  
+# Description: 
+# Notes: 
+############################################# 
+
+
+mass= 55.0 kg
+spring_k=1000 N/m
+dampening_c=N*s/m
+initial_position=0.1 m
+initial velocity= 0.0 m/s
+initial acceleration= 0.0m/s**2
+threshold=0.001 m
+dt=0.001 s 
+max_time= 60.0 s 

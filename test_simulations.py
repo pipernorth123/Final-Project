@@ -46,6 +46,24 @@ def test_stops_when_motion_falls_below_threshold():
     assert result[-2][4] >= threshold
 
 
+def test_stops_before_reaching_maximum_speed_when_enabled():
+    dt = 0.001
+    result = simulate_spring(stop_at_max_velocity=True, dt=dt)
+
+    time, position, velocity, _, _ = result[-1]
+    next_velocity = velocity - (
+        1000.0 * position + 100.0 * velocity
+    ) / 55.0 * dt
+    next_position = position + next_velocity * dt
+    next_acceleration = -(
+        1000.0 * next_position + 100.0 * next_velocity
+    ) / 55.0
+
+    assert time > 0
+    assert velocity * result[-1][3] >= 0
+    assert next_velocity * next_acceleration < 0
+
+
 def test_stops_immediately_if_initial_motion_is_below_threshold():
     result = simulate_spring(
         initial_position=0.1,

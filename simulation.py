@@ -52,7 +52,6 @@ def read_parameters_from_csv(file_path):
 
 
 
-
 def simulate_spring(
     mass=55.0,                 # kg
     spring_k=1000.0,           # spring stiffness, N/m
@@ -61,7 +60,8 @@ def simulate_spring(
     initial_velocity=0.0,      # m/s
     threshold=0.001,           # motion magnitude threshold, m
     dt=0.001,                  # time step, s
-    max_time=60.0              # safety limit, s
+    max_time=60.0,             # safety limit, s
+    stop_at_max_velocity=False
 ):
     if mass <= 0 or spring_k <= 0 or damping_c < 0:
         raise ValueError("Mass and spring stiffness must be positive; damping cannot be negative.")
@@ -94,13 +94,23 @@ def simulate_spring(
         if step == max_steps:
             break
 
+        if stop_at_max_velocity:
+            next_velocity = velocity + acceleration * dt
+            next_position = position + next_velocity * dt
+            next_acceleration = -(
+                spring_k * next_position + damping_c * next_velocity
+            ) / mass
+            if velocity * acceleration >= 0 and next_velocity * next_acceleration < 0:
+                return results
+        #this stop condition checks if the velocity and acceleration have opposite signs, indicating that the mass has reached its maximum speed and is about to change direction. If this condition is met, the simulation stops early, returning the results up to that point.
+
         # Semi-implicit Euler integration
         velocity += acceleration * dt
         position += velocity * dt
         time += dt
 
     raise RuntimeError(
-        f"Motion did not fall below the threshold within {max_time} seconds."
+        f"Motion did not reach a stopping condition within {max_time} seconds."
     )
 
 
@@ -145,6 +155,7 @@ def animate_spring(
     threshold=0.001,
     dt=0.001,
     max_time=60.0,
+    stop_at_max_velocity=False,
 ):
     if not results:
         raise ValueError("Simulation results cannot be empty.")
@@ -277,6 +288,7 @@ def animate_spring(
             threshold=threshold,
             dt=dt,
             max_time=max_time,
+            stop_at_max_velocity=stop_at_max_velocity,
         )
         state["frame_indices"] = frame_indices_for(state["results"])
         state["frame"] = 0

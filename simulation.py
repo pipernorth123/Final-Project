@@ -12,6 +12,7 @@
 
 import math
 import csv
+import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.animation import FuncAnimation
 
@@ -48,7 +49,8 @@ def read_parameters_from_csv(file_path):
 # mass * velocity' = F_net
 # magnitude = sqrt(position^2 + (velocity / natural_frequency)^2)
 
-# this simulation assumes a linear spring and linear damping, which is a common approximation for many real-world systems. The simulation stops when the motion magnitude falls below a specified threshold, indicating that the system has effectively come to rest.
+# This simulation assumes a linear spring and linear damping. It stops when the
+# motion magnitude falls below a threshold, or optionally just before a speed peak.
 
 
 
@@ -102,7 +104,7 @@ def simulate_spring(
             ) / mass
             if velocity * acceleration >= 0 and next_velocity * next_acceleration < 0:
                 return results
-        #this stop condition checks if the velocity and acceleration have opposite signs, indicating that the mass has reached its maximum speed and is about to change direction. If this condition is met, the simulation stops early, returning the results up to that point.
+        # Return the current sample if the predicted next state is past a speed peak.
 
         # Semi-implicit Euler integration
         velocity += acceleration * dt
@@ -145,6 +147,166 @@ def plot_results(results):
 
     plt.tight_layout()
     plt.show()
+
+
+def _results_array(results):
+    data = np.asarray(results, dtype=float)
+    if data.ndim != 2 or data.shape[0] == 0 or data.shape[1] != 5:
+        raise ValueError("Simulation results must be a non-empty array with five columns.")
+    return data
+
+
+def _equilibrium_crossing_counts(positions):
+    positions = np.asarray(positions, dtype=float)
+    counts = np.zeros(positions.size, dtype=int)
+    previous_nonzero_sign = 0.0
+    for index, position in enumerate(positions):
+        sign = np.sign(position)
+        if sign != 0:
+            if previous_nonzero_sign != 0 and sign != previous_nonzero_sign:
+                counts[index] = 1
+            previous_nonzero_sign = sign
+    return np.cumsum(counts)
+
+
+def count_equilibrium_crossings(results):
+    data = _results_array(results)
+    return int(_equilibrium_crossing_counts(data[:, 1])[-1])
+
+
+def plot_scenario(results, scenario_name, color):
+    data = _results_array(results)
+    times, positions, velocities = data[:, 0], data[:, 1], data[:, 2]
+
+    figure, axes = plt.subplots(1, 3, figsize=(15, 4.5))
+    axes[0].plot(times, positions, color=color, label="Position")
+    axes[0].set_title("Position vs. time")
+    axes[0].set_xlabel("Time (s)")
+    axes[0].set_ylabel("Position (m)")
+    axes[0].legend()
+
+    axes[1].plot(times, velocities, color=color, label="Velocity")
+    axes[1].set_title("Velocity vs. time")
+    axes[1].set_xlabel("Time (s)")
+    axes[1].set_ylabel("Velocity (m/s)")
+    axes[1].legend()
+
+    axes[2].plot(positions, velocities, color=color, label="Motion path")
+    axes[2].scatter(positions[0], velocities[0], color=color, marker="o", label="Start")
+    axes[2].scatter(positions[-1], velocities[-1], color=color, marker="X", label="Stop")
+    axes[2].set_title("Velocity vs. position")
+    axes[2].set_xlabel("Position (m)")
+    axes[2].set_ylabel("Velocity (m/s)")
+    axes[2].legend()
+
+    for axis in axes:
+        axis.grid(True, alpha=0.3)
+    figure.suptitle(f"{scenario_name}: damped mass-spring response")
+    figure.tight_layout()
+    return figure
+
+
+def animate_scenario(results, scenario_name, color):
+    data = _results_array(results)
+    times, positions, velocities = data[:, 0], data[:, 1], data[:, 2]
+    event_counts = _equilibrium_crossing_counts(positions)
+
+    maximum_displacement = max(float(np.max(np.abs(positions))), 0.05)
+    anchor_x = 0.15
+    equilibrium_center = 1.8
+    position_scale = 1.5
+    block_width = 0.28
+    block_height = 0.28
+    spring_coils = 9
+    spring_amplitude = 0.065
+
+    figure, (system_axis, history_axis) = plt.subplots(
+        1, 2, figsize=(10, 4), gridspec_kw={"width_ratios": [1, 1.4]}
+    )
+    figure.set_dpi(80)
+    figure.suptitle(f"{scenario_name}: mass-spring motion")
+
+    system_axis.set_title("System motion")
+    system_axis.set_xlim(
+        0,
+        equilibrium_center + position_scale * maximum_displacement + block_width + 0.25,
+    )
+    system_axis.set_ylim(-0.45, 0.45)
+    system_axis.set_aspect("equal", adjustable="box")
+    system_axis.set_yticks([])
+    system_axis.set_xlabel("Horizontal position (schematic)")
+    system_axis.axhline(-0.2, color="0.55", linewidth=2)
+    system_axis.plot([0.08, 0.08], [-0.3, 0.3], color="black", linewidth=4)
+
+    initial_center = equilibrium_center + position_scale * positions[0]
+    block = plt.Rectangle(
+        (initial_center - block_width / 2, -block_height / 2),
+        block_width,
+        block_height,
+        color=color,
+    )
+    system_axis.add_patch(block)
+    mass_label = system_axis.text(
+        initial_center, 0, "Mass", color="white", ha="center", va="center"
+    )
+    spring, = system_axis.plot([], [], color="dimgray", linewidth=2)
+    status = system_axis.text(
+        0.02, 0.98, "", transform=system_axis.transAxes, va="top"
+    )
+
+    history_axis.set_title("Position history")
+    history_axis.set_xlim(times[0], times[-1] if times[-1] > times[0] else 1.0)
+    history_axis.set_ylim(-1.1 * maximum_displacement, 1.1 * maximum_displacement)
+    history_axis.set_xlabel("Time (s)")
+    history_axis.set_ylabel("Position (m)")
+    history_axis.grid(True, alpha=0.3)
+    history_axis.plot(times, positions, color=color, alpha=0.25, label="Full history")
+    history_line, = history_axis.plot([], [], color=color, linewidth=2, label="Elapsed history")
+    current_point, = history_axis.plot([], [], marker="o", color=color)
+    history_axis.legend(loc="upper right")
+
+    frame_step = max(1, int(np.ceil((len(data) - 1) / 89)))
+    frame_indices = np.arange(0, len(data), frame_step)
+    if frame_indices[-1] != len(data) - 1:
+        frame_indices = np.append(frame_indices, len(data) - 1)
+
+    def update(frame):
+        result_index = int(frame_indices[frame])
+        center = equilibrium_center + position_scale * positions[result_index]
+        block.set_x(center - block_width / 2)
+        mass_label.set_x(center)
+
+        spring_end = center - block_width / 2
+        spring_x = np.linspace(anchor_x, spring_end, spring_coils * 2 + 1)
+        spring_y = np.zeros(spring_x.size)
+        spring_y[1:-1] = np.where(
+            np.arange(1, spring_x.size - 1) % 2,
+            spring_amplitude,
+            -spring_amplitude,
+        )
+        spring.set_data(spring_x, spring_y)
+
+        current_time = times[result_index]
+        current_position = positions[result_index]
+        history_line.set_data(times[: result_index + 1], positions[: result_index + 1])
+        current_point.set_data([current_time], [current_position])
+        status.set_text(
+            f"Time: {current_time:.2f} s\n"
+            f"Position: {current_position:.4f} m\n"
+            f"Velocity: {velocities[result_index]:.4f} m/s\n"
+            f"Equilibrium crossings: {event_counts[result_index]}"
+        )
+        return block, mass_label, spring, status, history_line, current_point
+
+    return FuncAnimation(
+        figure,
+        update,
+        frames=len(frame_indices),
+        interval=1000 / 30,
+        repeat=False,
+        blit=False,
+        cache_frame_data=False,
+    )
 
 
 def animate_spring(

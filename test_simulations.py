@@ -14,7 +14,11 @@ import matplotlib.pyplot as plt
 import pytest
 from matplotlib.backend_bases import MouseEvent
 
-from simulation import animate_spring, simulate_spring
+from simulation import (
+    animate_spring,
+    count_equilibrium_crossings,
+    simulate_spring,
+)
 
 
 def test_initial_position_velocity_and_acceleration():
@@ -62,6 +66,18 @@ def test_stops_before_reaching_maximum_speed_when_enabled():
     assert time > 0
     assert velocity * result[-1][3] >= 0
     assert next_velocity * next_acceleration < 0
+
+
+def test_counts_equilibrium_crossings_across_zero_position_samples():
+    results = [
+        (0.0, 0.1, 0.0, 0.0, 0.1),
+        (0.1, 0.0, 0.0, 0.0, 0.0),
+        (0.2, -0.1, 0.0, 0.0, 0.1),
+        (0.3, 0.0, 0.0, 0.0, 0.0),
+        (0.4, 0.1, 0.0, 0.0, 0.1),
+    ]
+
+    assert count_equilibrium_crossings(results) == 2
 
 
 def test_stops_immediately_if_initial_motion_is_below_threshold():

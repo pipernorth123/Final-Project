@@ -12,6 +12,7 @@
 
 import math
 import csv
+from pathlib import Path
 import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.animation import FuncAnimation
@@ -21,7 +22,8 @@ def read_parameters_from_csv(file_path):
     """
     Reads simulation parameters from a CSV file.
     The CSV file should have a header row with the following columns:
-    mass, spring_k, damping_c, initial_position, initial_velocity, threshold, dt, max_time
+    mass, spring_k, damping_c, initial_position, initial_velocity, threshold,
+    time_step, total_time
     """
     with open(file_path, mode='r') as csvfile:
         reader = csv.DictReader(csvfile)
@@ -33,8 +35,8 @@ def read_parameters_from_csv(file_path):
             'initial_position': float(params['initial_position']),
             'initial_velocity': float(params['initial_velocity']),
             'threshold': float(params['threshold']),
-            'dt': float(params['dt']),
-            'max_time': float(params['max_time'])
+            'time_step': float(params['time_step']),
+            'total_time': float(params['total_time'])
         }
 
 
@@ -50,25 +52,33 @@ def read_parameters_from_csv(file_path):
 # magnitude = sqrt(position^2 + (velocity / natural_frequency)^2)
 
 # This simulation assumes a linear spring and linear damping. It stops when the
-# motion magnitude falls below a threshold, or optionally just before a speed peak.
+# threshold is met, total_time is reached, or the optional pre-peak speed stop fires.
 
 
 
-def simulate_spring(
+def step_spring(position, velocity, mass, spring_k, damping_c, time_step):
+    """Return next position, next velocity, and current acceleration."""
+    acceleration = -(spring_k * position + damping_c * velocity) / mass
+    next_velocity = velocity + acceleration * time_step
+    next_position = position + next_velocity * time_step
+    return next_position, next_velocity, acceleration
+
+
+def run_simulation(
     mass=55.0,                 # kg
     spring_k=1000.0,           # spring stiffness, N/m
     damping_c=100.0,           # damping coefficient, N*s/m
     initial_position=0.1,      # m
     initial_velocity=0.0,      # m/s
     threshold=0.001,           # motion magnitude threshold, m
-    dt=0.001,                  # time step, s
-    max_time=60.0,             # safety limit, s
+    time_step=0.001,           # time step, s
+    total_time=60.0,           # total simulation time, s
     stop_at_max_velocity=False
 ):
     if mass <= 0 or spring_k <= 0 or damping_c < 0:
         raise ValueError("Mass and spring stiffness must be positive; damping cannot be negative.")
-    if dt <= 0 or threshold <= 0 or max_time <= 0:
-        raise ValueError("Time step, threshold, and maximum time must be positive.")
+    if time_step <= 0 or threshold <= 0 or total_time <= 0:
+        raise ValueError("Time step, threshold, and total time must be positive.")
 
     natural_frequency = math.sqrt(spring_k / mass)
 
@@ -76,11 +86,12 @@ def simulate_spring(
     velocity = initial_velocity
     time = 0.0
     results = []
-    max_steps = int(max_time / dt)
+    stopping_reason = None
 
-    for step in range(max_steps + 1):
-        # Spring force = -k*x; damping force = -c*v
-        acceleration = -(spring_k * position + damping_c * velocity) / mass
+    while True:
+        _, _, acceleration = step_spring(
+            position, velocity, mass, spring_k, damping_c, time_step
+        )
 
         # Normalize velocity by natural frequency so the combined
         # motion magnitude has units of position (meters).
@@ -91,29 +102,65 @@ def simulate_spring(
         results.append((time, position, velocity, acceleration, magnitude))
 
         if magnitude < threshold:
-            return results
-
-        if step == max_steps:
+            stopping_reason = "threshold"
             break
 
+        remaining_time = total_time - time
+        if remaining_time <= 0:
+            stopping_reason = "total_time"
+            break
+
+        step_size = min(time_step, remaining_time)
         if stop_at_max_velocity:
-            next_velocity = velocity + acceleration * dt
-            next_position = position + next_velocity * dt
+            next_position, next_velocity, _ = step_spring(
+                position, velocity, mass, spring_k, damping_c, step_size
+            )
             next_acceleration = -(
                 spring_k * next_position + damping_c * next_velocity
             ) / mass
             if velocity * acceleration >= 0 and next_velocity * next_acceleration < 0:
-                return results
-        # Return the current sample if the predicted next state is past a speed peak.
+                stopping_reason = "maximum_velocity"
+                break
 
-        # Semi-implicit Euler integration
-        velocity += acceleration * dt
-        position += velocity * dt
-        time += dt
+        position, velocity, _ = step_spring(
+            position, velocity, mass, spring_k, damping_c, step_size
+        )
+        time = total_time if step_size == remaining_time else time + step_size
 
-    raise RuntimeError(
-        f"Motion did not reach a stopping condition within {max_time} seconds."
-    )
+    time_to_threshold = time if stopping_reason == "threshold" else None
+    metrics = {
+        "stopping_reason": stopping_reason,
+        "final_time_s": time,
+        "time_to_threshold_s": time_to_threshold,
+        "equilibrium_crossings": count_equilibrium_crossings(results),
+        "max_recorded_speed_m_s": max(abs(row[2]) for row in results),
+    }
+    return {"time_series": results, "metrics": metrics}
+
+
+def simulate_spring(
+    mass=55.0,
+    spring_k=1000.0,
+    damping_c=100.0,
+    initial_position=0.1,
+    initial_velocity=0.0,
+    threshold=0.001,
+    time_step=0.001,
+    total_time=60.0,
+    stop_at_max_velocity=False,
+):
+    """Return only the simulation time series for callers that do not need metrics."""
+    return run_simulation(
+        mass=mass,
+        spring_k=spring_k,
+        damping_c=damping_c,
+        initial_position=initial_position,
+        initial_velocity=initial_velocity,
+        threshold=threshold,
+        time_step=time_step,
+        total_time=total_time,
+        stop_at_max_velocity=stop_at_max_velocity,
+    )["time_series"]
 
 
 def plot_results(results):
@@ -315,8 +362,8 @@ def animate_spring(
     spring_k=1000.0,
     damping_c=100.0,
     threshold=0.001,
-    dt=0.001,
-    max_time=60.0,
+    time_step=0.001,
+    total_time=60.0,
     stop_at_max_velocity=False,
 ):
     if not results:
@@ -448,8 +495,8 @@ def animate_spring(
             initial_position=state["position"],
             initial_velocity=0.0,
             threshold=threshold,
-            dt=dt,
-            max_time=max_time,
+            time_step=time_step,
+            total_time=total_time,
             stop_at_max_velocity=stop_at_max_velocity,
         )
         state["frame_indices"] = frame_indices_for(state["results"])
@@ -471,25 +518,43 @@ def animate_spring(
     return animation
 
 
-if __name__ == "__main__":
-    results = simulate_spring()
+def main():
+    parameters = read_parameters_from_csv(
+        Path(__file__).with_name("simulation_parameters.txt")
+    )
+    run = run_simulation(**parameters, stop_at_max_velocity=True)
+    results = run["time_series"]
 
-    print("Results for mass = 55 kg")
+    print(f"Results for mass = {parameters['mass']:g} kg")
     print(
         "Time (s) | Position (m) | Velocity (m/s) | "
         "Acceleration (m/s^2) | Magnitude (m)"
     )
     print("-" * 82)
 
-    # Print every 0.1 seconds, plus the final row.
-    print_every = 100
-    for i, (time, position, velocity, acceleration, magnitude) in enumerate(results):
-        if i % print_every == 0 or i == len(results) - 1:
+    for index, (time, position, velocity, acceleration, magnitude) in enumerate(results):
+        if index % 100 == 0 or index == len(results) - 1:
             print(
                 f"{time:8.3f} | {position:12.6f} | {velocity:14.6f} | "
                 f"{acceleration:20.6f} | {magnitude:12.6f}"
             )
 
-    animation = animate_spring(results)
+    print(f"Stopping reason: {run['metrics']['stopping_reason']}")
+    print(f"Equilibrium crossings: {run['metrics']['equilibrium_crossings']}")
+    animation = animate_spring(
+        results,
+        mass=parameters["mass"],
+        spring_k=parameters["spring_k"],
+        damping_c=parameters["damping_c"],
+        threshold=parameters["threshold"],
+        time_step=parameters["time_step"],
+        total_time=parameters["total_time"],
+        stop_at_max_velocity=True,
+    )
     plot_results(results)
+    return run
+
+
+if __name__ == "__main__":
+    main()
                 

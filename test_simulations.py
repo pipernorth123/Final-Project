@@ -17,8 +17,28 @@ from matplotlib.backend_bases import MouseEvent
 from simulation import (
     animate_spring,
     count_equilibrium_crossings,
+    run_simulation,
     simulate_spring,
+    step_spring,
 )
+
+
+def test_single_step_uses_semi_implicit_euler_update():
+    next_position, next_velocity, acceleration = step_spring(
+        position=0.1,
+        velocity=0.0,
+        mass=55.0,
+        spring_k=1000.0,
+        damping_c=100.0,
+        time_step=0.001,
+    )
+
+    expected_acceleration = -(1000.0 * 0.1) / 55.0
+    expected_velocity = expected_acceleration * 0.001
+    expected_position = 0.1 + expected_velocity * 0.001
+    assert acceleration == pytest.approx(expected_acceleration)
+    assert next_velocity == pytest.approx(expected_velocity)
+    assert next_position == pytest.approx(expected_position)
 
 
 def test_initial_position_velocity_and_acceleration():
@@ -51,14 +71,14 @@ def test_stops_when_motion_falls_below_threshold():
 
 
 def test_stops_before_reaching_maximum_speed_when_enabled():
-    dt = 0.001
-    result = simulate_spring(stop_at_max_velocity=True, dt=dt)
+    time_step = 0.001
+    result = simulate_spring(stop_at_max_velocity=True, time_step=time_step)
 
     time, position, velocity, _, _ = result[-1]
     next_velocity = velocity - (
         1000.0 * position + 100.0 * velocity
-    ) / 55.0 * dt
-    next_position = position + next_velocity * dt
+    ) / 55.0 * time_step
+    next_position = position + next_velocity * time_step
     next_acceleration = -(
         1000.0 * next_position + 100.0 * next_velocity
     ) / 55.0
@@ -91,12 +111,37 @@ def test_stops_immediately_if_initial_motion_is_below_threshold():
     assert result[0][4] < 0.2
 
 
-def test_time_steps_match_dt():
-    dt = 0.001
-    result = simulate_spring(threshold=0.05, dt=dt)
+def test_time_steps_match_requested_time_step():
+    time_step = 0.001
+    result = simulate_spring(threshold=0.05, time_step=time_step)
 
     for previous, current in zip(result, result[1:]):
-        assert current[0] - previous[0] == pytest.approx(dt)
+        assert current[0] - previous[0] == pytest.approx(time_step)
+
+
+def test_total_time_stops_at_exact_time_even_when_final_step_is_shorter():
+    run = run_simulation(
+        threshold=1e-12,
+        time_step=0.01,
+        total_time=0.025,
+    )
+
+    assert run["time_series"][-1][0] == pytest.approx(0.025)
+    assert run["metrics"]["stopping_reason"] == "total_time"
+    assert run["metrics"]["time_to_threshold_s"] is None
+
+
+def test_run_simulation_returns_trajectory_and_metrics():
+    run = run_simulation(threshold=0.2)
+
+    assert len(run["time_series"]) == 1
+    assert run["metrics"] == {
+        "stopping_reason": "threshold",
+        "final_time_s": 0.0,
+        "time_to_threshold_s": 0.0,
+        "equilibrium_crossings": 0,
+        "max_recorded_speed_m_s": 0.0,
+    }
 
 
 def test_dragging_mass_restarts_simulation_from_release_position():
@@ -140,9 +185,9 @@ def test_dragging_mass_restarts_simulation_from_release_position():
         {"mass": 0},
         {"spring_k": 0},
         {"damping_c": -1},
-        {"dt": 0},
+        {"time_step": 0},
         {"threshold": 0},
-        {"max_time": 0},
+        {"total_time": 0},
     ],
 )
 def test_rejects_invalid_parameters(parameters):

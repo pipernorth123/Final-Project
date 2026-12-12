@@ -1,2 +1,2 @@
-mass,spring_k,damping_c,initial_position,initial_velocity,threshold,dt,max_time
+mass,spring_k,damping_c,initial_position,initial_velocity,threshold,time_step,total_time
 55.0,1000.0,20.0,0.15,0.0,0.001,0.001,60.0

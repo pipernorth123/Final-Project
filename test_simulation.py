@@ -9,7 +9,6 @@
 ############################################# 
 
 import math
-
 import matplotlib.pyplot as plt
 import pytest
 from matplotlib.backend_bases import MouseEvent

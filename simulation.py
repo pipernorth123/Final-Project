@@ -52,7 +52,7 @@ def read_parameters_from_csv(file_path):
 # magnitude = sqrt(position^2 + (velocity / natural_frequency)^2)
 
 # This simulation assumes a linear spring and linear damping. It stops when the
-# threshold is met, total_time is reached, or the optional pre-peak speed stop fires.
+# threshold is met, total_time is reached, or an enabled speed peak exceeds its minimum.
 
 
 
@@ -73,12 +73,15 @@ def run_simulation(
     threshold=0.001,           # motion magnitude threshold, m
     time_step=0.001,           # time step, s
     total_time=60.0,           # total simulation time, s
-    stop_at_max_velocity=False
+    stop_at_max_velocity=False,
+    minimum_peak_speed_m_s=0.5  # optional minimum speed peak, m/s
 ):
     if mass <= 0 or spring_k <= 0 or damping_c < 0:
         raise ValueError("Mass and spring stiffness must be positive; damping cannot be negative.")
     if time_step <= 0 or threshold <= 0 or total_time <= 0:
         raise ValueError("Time step, threshold, and total time must be positive.")
+    if minimum_peak_speed_m_s < 0:
+        raise ValueError("Minimum peak speed cannot be negative.")
 
     natural_frequency = math.sqrt(spring_k / mass)
 
@@ -119,8 +122,10 @@ def run_simulation(
                 spring_k * next_position + damping_c * next_velocity
             ) / mass
             if velocity * acceleration >= 0 and next_velocity * next_acceleration < 0:
-                stopping_reason = "maximum_velocity"
-                break
+                predicted_peak_speed = max(abs(velocity), abs(next_velocity))
+                if predicted_peak_speed >= minimum_peak_speed_m_s:
+                    stopping_reason = "maximum_velocity"
+                    break
 
         position, velocity, _ = step_spring(
             position, velocity, mass, spring_k, damping_c, step_size
@@ -148,6 +153,7 @@ def simulate_spring(
     time_step=0.001,
     total_time=60.0,
     stop_at_max_velocity=False,
+    minimum_peak_speed_m_s=0.5,
 ):
     """Return only the simulation time series for callers that do not need metrics."""
     return run_simulation(
@@ -160,6 +166,7 @@ def simulate_spring(
         time_step=time_step,
         total_time=total_time,
         stop_at_max_velocity=stop_at_max_velocity,
+        minimum_peak_speed_m_s=minimum_peak_speed_m_s,
     )["time_series"]
 
 
@@ -365,6 +372,7 @@ def animate_spring(
     time_step=0.001,
     total_time=60.0,
     stop_at_max_velocity=False,
+    minimum_peak_speed_m_s=0.5,
 ):
     if not results:
         raise ValueError("Simulation results cannot be empty.")
@@ -498,6 +506,7 @@ def animate_spring(
             time_step=time_step,
             total_time=total_time,
             stop_at_max_velocity=stop_at_max_velocity,
+            minimum_peak_speed_m_s=minimum_peak_speed_m_s,
         )
         state["frame_indices"] = frame_indices_for(state["results"])
         state["frame"] = 0

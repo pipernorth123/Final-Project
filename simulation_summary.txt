@@ -1,6 +1,7 @@
 Damped Mass-Spring Simulation Summary
 
 Results below use the optional pre-peak maximum-speed stop, which is enabled for both report scenarios.
+Minimum predicted peak speed for that stop: 0.5 m/s
 
 Baseline parameters (simulation_parameters.txt)
 mass: 55.0 kg
@@ -13,10 +14,10 @@ time step: 0.001 s
 total time: 60.0 s
 
 Baseline results
-time to threshold: Not reached
-equilibrium crossings: 0 (no equilibrium-crossing event)
-final time: 0.324 s
-stopping reason: Pre-peak maximum-speed stop
+time to threshold: 5.008 s
+equilibrium crossings: 7
+final time: 5.008 s
+stopping reason: Motion-magnitude threshold
 maximum recorded speed: 0.317 m/s
 
 Custom parameters (simulation_custom_parameters.txt)
@@ -36,4 +37,4 @@ final time: 0.358 s
 stopping reason: Pre-peak maximum-speed stop
 maximum recorded speed: 0.599 m/s
 
-The maximum-speed stop occurs before either the motion-magnitude threshold or total time. With the optional maximum-speed stop disabled, the simulator stops at the first state below the motion threshold or at total_time, whichever occurs first.
+The baseline peak is below the 0.5 m/s minimum, so it continues until its motion magnitude falls below the threshold. The custom peak exceeds 0.5 m/s, so it stops at the preceding recorded state before reaching the motion threshold or total time. With the optional maximum-speed stop disabled, the simulator stops at the first state below the motion threshold or at total_time, whichever occurs first.

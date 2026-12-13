@@ -71,7 +71,11 @@ def test_stops_when_motion_falls_below_threshold():
 
 def test_stops_before_reaching_maximum_speed_when_enabled():
     time_step = 0.001
-    result = simulate_spring(stop_at_max_velocity=True, time_step=time_step)
+    result = simulate_spring(
+        stop_at_max_velocity=True,
+        minimum_peak_speed_m_s=0.25,
+        time_step=time_step,
+    )
 
     time, position, velocity, _, _ = result[-1]
     next_velocity = velocity - (
@@ -85,6 +89,24 @@ def test_stops_before_reaching_maximum_speed_when_enabled():
     assert time > 0
     assert velocity * result[-1][3] >= 0
     assert next_velocity * next_acceleration < 0
+
+
+def test_peak_speed_stop_waits_for_minimum_speed():
+    baseline_run = run_simulation(
+        stop_at_max_velocity=True,
+        minimum_peak_speed_m_s=0.5,
+    )
+    custom_run = run_simulation(
+        damping_c=20.0,
+        initial_position=0.15,
+        stop_at_max_velocity=True,
+        minimum_peak_speed_m_s=0.5,
+    )
+
+    assert baseline_run["metrics"]["stopping_reason"] == "threshold"
+    assert baseline_run["metrics"]["max_recorded_speed_m_s"] < 0.5
+    assert custom_run["metrics"]["stopping_reason"] == "maximum_velocity"
+    assert custom_run["metrics"]["max_recorded_speed_m_s"] >= 0.5
 
 
 def test_counts_equilibrium_crossings_across_zero_position_samples():
@@ -187,6 +209,7 @@ def test_dragging_mass_restarts_simulation_from_release_position():
         {"time_step": 0},
         {"threshold": 0},
         {"total_time": 0},
+        {"minimum_peak_speed_m_s": -0.1},
     ],
 )
 def test_rejects_invalid_parameters(parameters):
